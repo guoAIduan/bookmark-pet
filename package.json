@@ -1,0 +1,17 @@
+{
+  "name": "bookmark-pet",
+  "version": "1.0.0",
+  "description": "桌面宠物书签管家：拖拽收藏、HTML 导入、智能分类、双击搜索",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron --no-sandbox .",
+    "test": "node tests/run-tests.js && node tests/keywords-tests.js && node tests/frames-tests.js",
+    "test:integration": "node tests/integration.cjs",
+    "test:quote": "node tests/quote-live.cjs",
+    "icon": "node tools/make-icon.cjs",
+    "frames": "electron --no-sandbox tools/frames-extract"
+  },
+  "devDependencies": {
+    "electron": "31.7.7"
+  }
+}

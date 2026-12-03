@@ -1,0 +1,80 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 154px;
+  height: 232px;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  cursor: default;
+}
+
+#stage { position: relative; width: 154px; height: 232px; }
+canvas { display: block; width: 154px; height: 232px; }
+
+.bubble {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 148px;
+  max-width: 148px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.97);
+  color: #4a3f38;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(80, 55, 35, 0.18);
+  border: 1px solid rgba(230, 200, 165, 0.8);
+  pointer-events: none;
+  white-space: normal;
+  word-break: break-word;
+  transition: opacity .18s ease, transform .18s ease;
+  z-index: 5;
+}
+.bubble.quote {
+  background: linear-gradient(160deg, #fffdf7, #fff4e6);
+  border-color: rgba(240, 190, 120, 0.75);
+  color: #5c4a3a;
+  font-size: 11.5px;
+}
+.bubble::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  background: rgba(255, 255, 255, 0.96);
+  border-right: 1px solid rgba(230, 200, 165, 0.8);
+  border-bottom: 1px solid rgba(230, 200, 165, 0.8);
+  transform: translateX(-50%) rotate(45deg);
+}
+.bubble.hidden { display: block; opacity: 0; transform: translateX(-50%) translateY(4px); }
+
+.drop-hint {
+  position: absolute;
+  inset: 8px 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed rgba(108, 123, 245, .75);
+  border-radius: 22px;
+  background: rgba(245, 246, 255, .82);
+  color: #4b57ae;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 6;
+}
+.hidden { display: none; }
+.drop-hint.hidden { display: none; }
+
+body.over canvas { cursor: grab; }
+body.dragging canvas { cursor: grabbing; }
