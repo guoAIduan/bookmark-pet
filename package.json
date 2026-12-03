@@ -9,6 +9,7 @@
     "test:integration": "node tests/integration.cjs",
     "test:quote": "node tests/quote-live.cjs",
     "icon": "node tools/make-icon.cjs",
+    "build": "node tools/build-portable.cjs",
     "frames": "electron --no-sandbox tools/frames-extract"
   },
   "devDependencies": {
