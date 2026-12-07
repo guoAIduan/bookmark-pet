@@ -6,6 +6,14 @@ dist/
 # 测试临时数据
 tests/.tmp-*/
 
+# mini 版运行时生成物
+src/panel.host.html
+mini/tests/out/
+mini/tests/*.log
+
+# 本地打包工具（7zip-bin 临时目录）
+tools/.pack/
+
 # 系统文件
 .DS_Store
 Thumbs.db

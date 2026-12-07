@@ -21,10 +21,20 @@
 
 ### 直接使用（Windows）
 
+**完整版**（自带 WebView/Chromium，任何 Windows 都能跑）：
+
 1. 下载分发包并解压（见 Releases，或使用本地 `dist/` 目录中的产物）：
    - `书签小宠-v1.0.0-win64.7z` — 63 MB，体积更小，用 7-Zip 或 Windows 11 自带解压；
    - `书签小宠-v1.0.0-win64.zip` — 98 MB，Windows 10 双击即可解压。
 2. 双击解压出来的 `书签小宠.exe` 即可，无需安装。
+
+**迷你版**（约 3 MB，复用系统 WebView2）：
+
+1. 解压 `书签小宠-mini-v1.0.0-win64.zip`。
+2. 双击 `启动迷你版.vbs`（无控制台窗口；排查问题用 `启动迷你版-调试.cmd`）。
+3. 需要系统已装 WebView2 Runtime（Windows 11 / 大部分 Windows 10 自带）。详见 [`mini/README.md`](mini/README.md)。
+
+两个版本共用同一份数据目录，书签与设置互通，建议只开一个。
 
 启动后宠物会出现在屏幕右下角，托盘里也有图标。
 
@@ -112,6 +122,7 @@ assets/
   quotes.txt         金句库
 tools/               图标、素材处理、抽帧、打包脚本
 tests/               逻辑、关键词、帧序列、端到端测试
+mini/                WebView2 迷你版（main.ps1 + app/ + lib/，约 3 MB）
 ```
 
 ## 开发与测试
@@ -126,6 +137,6 @@ npm run test:quote    # 观察金句气泡是否按时弹出
 
 ## 说明
 
-- **关于体积**：解压后约 223 MB，其中 220 MB 是 Electron 自带的 Chromium 运行时，宠物自身的代码、动画帧和金句库合计只有 3 MB。Chromium 是硬成本，靠压缩只能到 63 MB 分发包；若要把成品压到几 MB，需要把外壳换成系统内置的 WebView2 内核（例如 Tauri / Neutralino），代价是重新实现窗口层，并且会失去「透明区域点击穿透」这类桌面细节。
+- **关于体积**：完整版解压后约 223 MB，其中 220 MB 是 Electron 自带的 Chromium 运行时，宠物自身的代码、动画帧和金句库合计只有 3 MB。Chromium 是硬成本，靠压缩只能到 63 MB 分发包；所以另外做了 **迷你版**（`mini/`，约 3 MB）：外壳换成系统内置的 WebView2，宠物窗改用 WPF 原生绘制，界面仍是同一份 `panel.html`。
 - 启动器使用 `--no-sandbox`，用于兼容部分受限的 Windows 环境；应用只加载本地页面，不内嵌远程网页。
 - 图标与宠物形象来自项目自带素材，仅供个人使用。
