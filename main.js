@@ -319,11 +319,12 @@ function registerIPC() {
   });
 
   // 帧序列元信息（帧数/帧率），供渲染层做循环动画
-  handle('frames:meta', () => {
+  // variant: 'idle'（默认，assets/frames）/ 'rest'（休息态，assets/frames-rest）
+  handle('frames:meta', payload => {
+    const variant = payload && payload.variant === 'rest' ? 'frames-rest' : 'frames';
     try {
-      return JSON.parse(fs.readFileSync(P.resource(path.join('assets', 'frames', 'meta.json')), 'utf8'));
+      return JSON.parse(fs.readFileSync(P.resource(path.join('assets', variant, 'meta.json')), 'utf8'));
     } catch (e) {
-      logError('frames:meta', e);
       return null;
     }
   });

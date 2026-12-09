@@ -10,7 +10,9 @@ app.on('window-all-closed', e => e.preventDefault());
 const FPS = Number(process.env.PET_FPS || 12);
 const OUT_H = Number(process.env.PET_OUT_H || 140);
 const OUT_W = 154;
-const OUT_DIR = path.resolve(__dirname, '..', '..', 'assets', 'frames');
+const SRC_NAME = process.env.PET_SRC || 'source.mp4';
+const OUT_NAME = process.env.PET_OUT_DIR || 'frames';
+const OUT_DIR = path.resolve(__dirname, '..', '..', 'assets', OUT_NAME);
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -20,7 +22,20 @@ app.whenReady().then(async () => {
   await win.loadFile(path.join(__dirname, 'index.html'));
   await new Promise(r => setTimeout(r, 600));
 
-  const init = await win.webContents.executeJavaScript('window.init()', true);
+  const srcUrl = './' + SRC_NAME;
+
+  // 可选：先用参考视频（如待机动画）标定统一缩放，保证两种姿态下宠物大小一致
+  let fixedScale = Number(process.env.PET_SCALE || 0);
+  if (!fixedScale && process.env.PET_REF) {
+    const refUrl = './' + process.env.PET_REF;
+    const ref = await win.webContents.executeJavaScript(
+      'window.init(' + JSON.stringify(refUrl) + ')', true);
+    fixedScale = (OUT_H - 6) / ref.bbox.h;
+    console.log('REF ' + JSON.stringify(ref) + ' scale=' + fixedScale.toFixed(5));
+  }
+  const align = process.env.PET_ALIGN || 'center';
+
+  const init = await win.webContents.executeJavaScript('window.init(' + JSON.stringify(srcUrl) + ')', true);
   console.log('META ' + JSON.stringify(init));
 
   const count = Math.max(2, Math.round(init.meta.duration * FPS));
@@ -33,7 +48,8 @@ app.whenReady().then(async () => {
   for (let i = 0; i < count; i++) {
     const t = (i * init.meta.duration) / count; // 最后一帧不取 duration，避免与首帧重叠
     const dataUrl = await win.webContents.executeJavaScript(
-      'window.extract(' + t.toFixed(4) + ',' + OUT_W + ',' + OUT_H + ')', true);
+      'window.extract(' + t.toFixed(4) + ',' + OUT_W + ',' + OUT_H + ',' +
+      JSON.stringify({ scale: fixedScale, align }) + ')', true);
     const base64 = String(dataUrl).split(',')[1];
     const file = path.join(OUT_DIR, 'frame-' + String(i).padStart(3, '0') + '.png');
     fs.writeFileSync(file, Buffer.from(base64, 'base64'));
@@ -42,7 +58,8 @@ app.whenReady().then(async () => {
 
   fs.writeFileSync(path.join(OUT_DIR, 'meta.json'), JSON.stringify({
     fps: FPS, count, width: OUT_W, height: OUT_H, duration: init.meta.duration,
-    source: '12月3日.mp4', generatedAt: new Date().toISOString()
+    source: SRC_NAME, align, scale: Number(fixedScale.toFixed(5)) || null,
+    generatedAt: new Date().toISOString()
   }, null, 2), 'utf8');
 
   // 首尾帧接缝检测（数值越小越顺滑）

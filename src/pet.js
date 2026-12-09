@@ -48,27 +48,80 @@
   petImage.onerror = function () { imageReady = false; };
   petImage.src = '../assets/pet.png';
 
+  // 休息态帧序列（睡觉视频）
+  var REST_FRAMES = [];
+  var restMeta = null;
+  var restClock = 0;
+
+  function loadVariant(variant) {
+    return window.petAPI.getFrameMeta(variant).then(function (res) {
+      if (!res.ok || !res.data || !res.data.count) return null;
+      var list = [];
+      var dir = variant === 'rest' ? '../assets/frames-rest/' : '../assets/frames/';
+      for (var i = 0; i < res.data.count; i++) {
+        var img = new Image();
+        img.src = dir + 'frame-' + String(i).padStart(3, '0') + '.png';
+        list.push(img);
+      }
+      return { meta: res.data, list: list };
+    }).catch(function () { return null; });
+  }
+
   function loadFrames() {
     if (!window.petAPI) return;
-    window.petAPI.getFrameMeta().then(function (res) {
-      if (!res.ok || !res.data || !res.data.count) return;
-      frameMeta = res.data;
-      for (var i = 0; i < frameMeta.count; i++) {
-        var img = new Image();
-        img.src = '../assets/frames/frame-' + String(i).padStart(3, '0') + '.png';
-        FRAMES.push(img);
-      }
-    }).catch(function () { /* 回退静态图 */ });
+    loadVariant('idle').then(function (r) {
+      if (r) { frameMeta = r.meta; FRAMES = r.list; }
+    });
+    loadVariant('rest').then(function (r) {
+      if (r) { restMeta = r.meta; REST_FRAMES = r.list; }
+    });
+  }
+
+  function pickFrame(list, meta, clock, now) {
+    if (!meta || !list.length) return null;
+    var idx = Math.floor(((now - clock) / 1000) * meta.fps) % meta.count;
+    if (idx < 0) idx = 0;
+    var img = list[idx];
+    return (img && img.complete && img.naturalWidth) ? img : null;
   }
 
   function currentFrame(now) {
     if (!frameMeta || !FRAMES.length) return null;
     if (!startClock) startClock = now;
-    var idx = Math.floor(((now - startClock) / 1000) * frameMeta.fps) % frameMeta.count;
-    if (idx < 0) idx = 0;
-    var img = FRAMES[idx];
-    return (img && img.complete && img.naturalWidth) ? img : null;
+    return pickFrame(FRAMES, frameMeta, startClock, now);
   }
+
+  // ---------- 状态机：待机 ↔ 休息（无操作超时） ----------
+  var MODE_IDLE = 'idle', MODE_REST = 'rest';
+  // 40 秒无操作进入休息态；?rest=毫秒 可用于截图/自测时缩短等待
+  var REST_AFTER = 40000;
+  var qRest = /[?&]rest=(\d+)/.exec(location.search);
+  if (qRest) REST_AFTER = Math.max(200, Number(qRest[1]) || REST_AFTER);
+  var mode = MODE_IDLE;
+  var lastActive = Date.now();
+  var fade = { from: null, at: 0, dur: 280 };
+
+  function hasRest() { return !!(restMeta && REST_FRAMES.length); }
+
+  function enterRest() {
+    if (mode === MODE_REST || !hasRest()) return;
+    fade.from = currentFrame(performance.now()) || (imageReady ? petImage : null);
+    fade.at = performance.now();
+    mode = MODE_REST;
+    restClock = performance.now();
+    if (Date.now() >= bubbleUntil - 200) say('Zzz…', 2200);
+  }
+
+  function wakeUp() {
+    lastActive = Date.now();
+    if (mode !== MODE_REST) return;
+    fade.from = pickFrame(REST_FRAMES, restMeta, restClock, performance.now());
+    fade.at = performance.now();
+    mode = MODE_IDLE;
+    startClock = performance.now();
+  }
+
+  function touch() { wakeUp(); }
 
   function hit(x, y) {
     // 与素材主体匹配的椭圆命中区（顶部留给气泡）
@@ -79,21 +132,44 @@
 
   function draw(now) {
     var t = now || 0;
+
+    // 无操作超时 -> 休息态（拖拽时不睡）
+    if (mode === MODE_IDLE && hasRest() && !state.dragging && Date.now() - lastActive > REST_AFTER) {
+      enterRest();
+    }
+
     ctx.clearRect(0, 0, W, H);
-    var img = currentFrame(t);
+    var img = mode === MODE_REST
+      ? pickFrame(REST_FRAMES, restMeta, restClock, t)
+      : currentFrame(t);
     if (!img && imageReady) img = petImage;
-    if (img) {
-      // 视频自带呼吸，这里只做轻微倾斜与悬停放大，避免叠加变形
-      var tilt = state.dragging ? -0.07 : Math.sin(t / 1700) * 0.008;
+
+    if (img || fade.from) {
+      // 视频自带呼吸，这里只做轻微倾斜与悬停放大，避免叠加变形；睡觉时保持静止
+      var tilt = state.dragging ? -0.07 : (mode === MODE_REST ? 0 : Math.sin(t / 1700) * 0.008);
       ctx.save();
       ctx.translate(W / 2, IMG_TOP + IMG_H / 2);
       ctx.rotate(tilt);
-      if (state.hover && !state.dragging) ctx.scale(1.025, 1.025);
-      ctx.drawImage(img, -IMG_W / 2, -IMG_H / 2, IMG_W, IMG_H);
+      if (state.hover && !state.dragging && mode !== MODE_REST) ctx.scale(1.025, 1.025);
+
+      if (fade.from && t - fade.at < fade.dur) {
+        // 待机↔休息的交叉淡入，避免姿态硬切
+        var k = Math.max(0, Math.min(1, (t - fade.at) / fade.dur));
+        ctx.globalAlpha = 1 - k;
+        ctx.drawImage(fade.from, -IMG_W / 2, -IMG_H / 2, IMG_W, IMG_H);
+        if (img) {
+          ctx.globalAlpha = k;
+          ctx.drawImage(img, -IMG_W / 2, -IMG_H / 2, IMG_W, IMG_H);
+        }
+        ctx.globalAlpha = 1;
+        if (k >= 1) fade.from = null;
+      } else if (img) {
+        ctx.drawImage(img, -IMG_W / 2, -IMG_H / 2, IMG_W, IMG_H);
+      }
       ctx.restore();
 
-      // 悬停时的小星光
-      if (state.hover && !state.dragging) {
+      // 悬停时的小星光（睡着时不撒）
+      if (state.hover && !state.dragging && mode !== MODE_REST) {
         var a = 0.45 + Math.sin(t / 260) * 0.3;
         ctx.fillStyle = 'rgba(255, 255, 255, ' + a.toFixed(3) + ')';
         ctx.beginPath(); ctx.arc(24, 128, 3.2, 0, Math.PI * 2); ctx.fill();
@@ -117,12 +193,15 @@
     if (state.dragging && (Math.abs(e.clientX - state.pressX) > 5 || Math.abs(e.clientY - state.pressY) > 5)) {
       state.moved = true;
     }
-    setHover(hit(e.clientX, e.clientY));
+    var inside = hit(e.clientX, e.clientY);
+    if (inside) touch();
+    setHover(inside);
   });
   window.addEventListener('mouseleave', function () { setHover(false); });
 
   window.addEventListener('mousedown', function (e) {
     if (e.button !== 0 || !hit(e.clientX, e.clientY)) return;
+    touch();
     state.pressX = e.clientX;
     state.pressY = e.clientY;
     state.moved = false;
@@ -140,6 +219,7 @@
 
   window.addEventListener('dblclick', function (e) {
     if (!hit(e.clientX, e.clientY) || state.moved) return;
+    touch();
     say('找哪个网站？');
     if (window.petAPI) window.petAPI.openPanel('search').catch(function () {});
   });
@@ -147,6 +227,7 @@
   window.addEventListener('contextmenu', function (e) {
     e.preventDefault();
     if (!hit(e.clientX, e.clientY)) return;
+    touch();
     say('管理我的标签');
     if (window.petAPI) window.petAPI.openPanel('manage').catch(function () {});
   });
@@ -154,6 +235,7 @@
   // ---------- 拖拽投放：网址文本 / 浏览器书签 HTML ----------
   document.addEventListener('dragenter', function (e) {
     e.preventDefault();
+    touch();
     dropHint.classList.remove('hidden');
   });
   document.addEventListener('dragover', function (e) {
@@ -165,6 +247,7 @@
   });
   document.addEventListener('drop', function (e) {
     e.preventDefault();
+    touch();
     dropHint.classList.add('hidden');
     if (!window.petAPI) return;
 

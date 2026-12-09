@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('petAPI', {
   load: () => invoke('store:load'),
   getSettings: () => invoke('settings:get'),
   getQuotes: () => invoke('quotes:get'),
-  getFrameMeta: () => invoke('frames:meta'),
+  getFrameMeta: variant => invoke('frames:meta', { variant: variant || 'idle' }),
   setSettings: patch => invoke('settings:set', patch),
   add: payload => invoke('bookmark:add', payload),
   analyze: id => invoke('bookmark:analyze', { id }),

@@ -116,6 +116,26 @@ try {
   Log ('frames loaded: ' + $script:Frames.Count)
 } catch { Log ('frames failed: ' + $_.Exception.Message) }
 
+# 休息态帧序列（睡觉视频）
+$script:RestFrames = @()
+try {
+  $rdir = Join-Path $script:Proj 'assets\frames-rest'
+  if (Test-Path $rdir) {
+    $rfiles = @(Get-ChildItem -Path $rdir -Filter 'frame-*.png' | Sort-Object Name)
+    foreach ($f in $rfiles) {
+      $bi = New-Object System.Windows.Media.Imaging.BitmapImage
+      $bi.BeginInit()
+      $bi.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+      $bi.CreateOptions = [System.Windows.Media.Imaging.BitmapCreateOptions]::IgnoreImageCache
+      $bi.UriSource = New-Object System.Uri($f.FullName)
+      $bi.EndInit()
+      $bi.Freeze()
+      $script:RestFrames += $bi
+    }
+  }
+  Log ('rest frames loaded: ' + $script:RestFrames.Count)
+} catch { Log ('rest frames failed: ' + $_.Exception.Message) }
+
 $script:Quotes = @()
 try {
   $qf = Join-Path $script:Proj 'assets\quotes.txt'
@@ -161,6 +181,16 @@ $script:PetImg.Height = 140
 [System.Windows.Controls.Canvas]::SetTop($script:PetImg, 26)
 if ($script:Frames.Count -gt 0) { $script:PetImg.Source = $script:Frames[0] }
 
+# 休息态叠加层：与待机层交叉淡入，避免姿态硬切
+$script:RestImg = New-Object System.Windows.Controls.Image
+$script:RestImg.Width = $script:PET_W
+$script:RestImg.Height = 140
+$script:RestImg.Opacity = 0
+$script:RestImg.IsHitTestVisible = $false
+[System.Windows.Controls.Canvas]::SetLeft($script:RestImg, 0)
+[System.Windows.Controls.Canvas]::SetTop($script:RestImg, 26)
+if ($script:RestFrames.Count -gt 0) { $script:RestImg.Source = $script:RestFrames[0] }
+
 $script:Bubble = New-Object System.Windows.Controls.Border
 $script:Bubble.CornerRadius = New-Object System.Windows.CornerRadius(11)
 $script:Bubble.BorderThickness = New-Object System.Windows.Thickness(1)
@@ -187,6 +217,7 @@ $script:Bubble.Child = $script:BubbleText
 [System.Windows.Controls.Canvas]::SetTop($script:Bubble, 2)
 [void]$script:Canvas.Children.Add($script:Bubble)
 [void]$script:Canvas.Children.Add($script:PetImg)
+[void]$script:Canvas.Children.Add($script:RestImg)
 $script:PetWin.Content = $script:Canvas
 
 # 位置
@@ -208,20 +239,88 @@ try {
   $script:PetWin.Top = $top
 } catch { Log ('position failed: ' + $_.Exception.Message) }
 
-# 帧动画
+# 帧动画 + 待机/休息状态机
 $script:FrameIdx = 0
+$script:RestIdx = 0
+$script:FrameAcc = 0
+$script:RestAcc = 0
+$script:TickMs = 40
+$script:RestMode = $false
+$script:LastActive = [DateTime]::Now
+$script:RestAfterMs = 40000
+try { if ($env:PET_REST_AFTER) { $script:RestAfterMs = [int]$env:PET_REST_AFTER } } catch { }
+
+# 交叉淡入用计时器逐帧推进透明度（WPF 动画时钟在截图路径下不可靠）
+$script:RestOpacity = 0.0
+$script:FadeTarget = 0.0
+
+function Set-RestOverlay([double]$target) {
+  $script:FadeTarget = [Math]::Max(0.0, [Math]::Min(1.0, $target))
+}
+
+function Enter-Rest {
+  if ($script:RestMode -or $script:RestFrames.Count -eq 0) { return }
+  $script:RestMode = $true
+  $script:RestIdx = 0
+  $script:RestAcc = 0
+  $script:RestImg.Source = $script:RestFrames[0]
+  Set-RestOverlay 1
+  if ($script:Bubble.Opacity -lt 0.5) { Show-Bubble 'Zzz…' $false 2200 }
+  Log 'pet entered rest'
+}
+
+function Touch-Pet {
+  $script:LastActive = [DateTime]::Now
+  if ($script:RestMode) {
+    $script:RestMode = $false
+    Set-RestOverlay 0
+    $script:FrameAcc = 0
+    Log 'pet woke up'
+  }
+}
+
 $script:AnimTimer = New-Object System.Windows.Threading.DispatcherTimer
-$script:AnimTimer.Interval = [TimeSpan]::FromMilliseconds(83)
+$script:AnimTimer.Interval = [TimeSpan]::FromMilliseconds($script:TickMs)
 $script:AnimTimer.Add_Tick({
-    if ($script:Frames.Count -gt 1) {
+    # 待机序列 12fps
+    $script:FrameAcc += $script:TickMs
+    $idleStep = 1000.0 / 12.0
+    if ($script:FrameAcc -ge $idleStep -and $script:Frames.Count -gt 1) {
+      $script:FrameAcc -= $idleStep
       $script:FrameIdx = ($script:FrameIdx + 1) % $script:Frames.Count
       $script:PetImg.Source = $script:Frames[$script:FrameIdx]
+    }
+    # 交叉淡入（约 280ms 完成）：休息层渐显的同时待机层渐隐，
+    # 否则休息帧上半部的透明区域会透出待机姿态形成重影
+    if ([Math]::Abs($script:RestOpacity - $script:FadeTarget) -gt 0.001) {
+      $step = $script:TickMs / 280.0
+      if ($script:RestOpacity -lt $script:FadeTarget) {
+        $script:RestOpacity = [Math]::Min($script:FadeTarget, $script:RestOpacity + $step)
+      } else {
+        $script:RestOpacity = [Math]::Max($script:FadeTarget, $script:RestOpacity - $step)
+      }
+      $script:RestImg.Opacity = $script:RestOpacity
+      $script:PetImg.Opacity = 1.0 - $script:RestOpacity
+    }
+    # 休息序列 10fps（只在休息/淡出时推进）
+    if ($script:RestFrames.Count -gt 1 -and $script:RestOpacity -gt 0.02) {
+      $script:RestAcc += $script:TickMs
+      $restStep = 1000.0 / 10.0
+      if ($script:RestAcc -ge $restStep) {
+        $script:RestAcc -= $restStep
+        $script:RestIdx = ($script:RestIdx + 1) % $script:RestFrames.Count
+        $script:RestImg.Source = $script:RestFrames[$script:RestIdx]
+      }
+    }
+    # 无操作超时 -> 睡觉
+    if (-not $script:RestMode -and $script:RestFrames.Count -gt 0) {
+      if (([DateTime]::Now - $script:LastActive).TotalMilliseconds -gt $script:RestAfterMs) { Enter-Rest }
     }
   })
 
 # 气泡
 $script:BubbleTimer = $null
-function Show-Bubble([string]$text, [bool]$quote) {
+function Show-Bubble([string]$text, [bool]$quote, [int]$ms = 5200) {
   if (-not $text) { return }
   try {
     $script:BubbleText.Text = $text
@@ -235,7 +334,7 @@ function Show-Bubble([string]$text, [bool]$quote) {
     $script:Bubble.Opacity = 1
     if ($script:BubbleTimer) { $script:BubbleTimer.Stop() }
     $t = New-Object System.Windows.Threading.DispatcherTimer
-    $t.Interval = [TimeSpan]::FromSeconds(5.2)
+    $t.Interval = [TimeSpan]::FromMilliseconds($ms)
     $t.Add_Tick({
         param($s, $e)
         $s.Stop()
@@ -265,8 +364,14 @@ function Schedule-Quote([int]$delayMs) {
 }
 
 # 宠物交互：拖拽移动 / 双击开面板 / 拖放收藏
+$script:PetImg.Add_MouseMove({
+    param($s, $e)
+    Touch-Pet
+  })
+
 $script:PetImg.Add_MouseLeftButtonDown({
     param($s, $e)
+    Touch-Pet
     if ($e.ClickCount -ge 2) {
       $e.Handled = $true
       Show-Panel 'search'
@@ -279,12 +384,14 @@ $script:PetImg.Add_MouseLeftButtonDown({
 $script:PetWin.Add_MouseRightButtonUp({
     param($s, $e)
     $e.Handled = $true
+    Touch-Pet
     Show-PetMenu
   })
 
 $script:PetWin.AllowDrop = $true
 $script:PetWin.Add_DragOver({
     param($s, $e)
+    Touch-Pet
     $e.Effects = [System.Windows.DragDropEffects]::Copy
     $e.Handled = $true
   })
@@ -292,6 +399,7 @@ $script:PetWin.Add_DragOver({
 $script:PetWin.Add_Drop({
     param($s, $e)
     $e.Handled = $true
+    Touch-Pet
     Handle-Drop $e
   })
 
@@ -923,6 +1031,23 @@ function Start-SmokeCapture {
     if (-not (Test-Path $script:SmokeOut)) { New-Item -ItemType Directory -Path $script:SmokeOut -Force | Out-Null }
     Show-Bubble '烟测：双击搜索' $false
     Capture-PetPng (Join-Path $script:SmokeOut 'pet.png')
+    # 再截一张休息态：等淡入结束后落盘
+    $script:SmokeRestPhase = 0
+    $rt = New-Object System.Windows.Threading.DispatcherTimer
+    $rt.Interval = [TimeSpan]::FromMilliseconds(1600)
+    $rt.Add_Tick({
+        param($s, $e)
+        if ($script:SmokeRestPhase -eq 0) {
+          $script:SmokeRestPhase = 1
+          Enter-Rest
+          $s.Interval = [TimeSpan]::FromMilliseconds(600)
+        } else {
+          $s.Stop()
+          Log ('rest opacity=' + $script:RestOpacity + ' mode=' + $script:RestMode)
+          Capture-PetPng (Join-Path $script:SmokeOut 'pet-rest.png')
+        }
+      })
+    $rt.Start()
     $diag = 'JSON.stringify({api: typeof window.petAPI, errs: (window.__miniErrors||[]).slice(0,3), rows: document.querySelectorAll("#results .row").length, count: (document.getElementById("searchCount")||{}).textContent})'
     try {
       $script:DiagTask = $script:Core.ExecuteScriptAsync($diag)

@@ -10,7 +10,8 @@
     "test:quote": "node tests/quote-live.cjs",
     "icon": "node tools/make-icon.cjs",
     "build": "node tools/build-portable.cjs",
-    "frames": "electron --no-sandbox tools/frames-extract"
+    "frames": "node tools/extract-frames.cjs idle",
+    "frames:rest": "node tools/extract-frames.cjs rest"
   },
   "devDependencies": {
     "electron": "31.7.7"

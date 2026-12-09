@@ -29,15 +29,18 @@ ipcMain.handle('panel:ready', () => true);
 ipcMain.handle('pet:hover', () => true);
 ipcMain.handle('panel:close', () => true);
 ipcMain.handle('quotes:get', () => fs.readFileSync(path.join(root, 'assets', 'quotes.txt'), 'utf8').split(/\r?\n/).map(s => s.trim()).filter(Boolean));
-ipcMain.handle('frames:meta', () => JSON.parse(fs.readFileSync(path.join(root, 'assets', 'frames', 'meta.json'), 'utf8')));
+ipcMain.handle('frames:meta', (evt, payload) => {
+  const variant = payload && payload.variant === 'rest' ? 'frames-rest' : 'frames';
+  return JSON.parse(fs.readFileSync(path.join(root, 'assets', variant, 'meta.json'), 'utf8'));
+});
 
-function capture(file, width, height, outName, mode, delayMs) {
+function capture(file, width, height, outName, mode, delayMs, query) {
   return new Promise(resolve => {
     const win = new BrowserWindow({
       width, height, show: false, frame: false,
       webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false }
     });
-    win.loadFile(path.join(root, 'src', file)).then(() => {
+    win.loadFile(path.join(root, 'src', file), query ? { query } : undefined).then(() => {
       win.webContents.insertCSS('*{transition:none!important;animation:none!important}');
       if (mode) win.webContents.send('panel:mode', mode);
       setTimeout(async () => {
@@ -59,6 +62,8 @@ function capture(file, width, height, outName, mode, delayMs) {
 
 app.whenReady().then(async () => {
   await capture('pet.html', 154, 232, 'pet-preview.png', null, 2400);
+  // 休息态：rest=800 毫秒后入睡，等淡入完成再截
+  await capture('pet.html', 154, 232, 'pet-rest-preview.png', null, 3200, { rest: '800' });
   await capture('panel.html', 720, 568, 'panel-preview.png', 'manage');
   app.quit();
 }).catch(e => { console.error(e); app.quit(); });

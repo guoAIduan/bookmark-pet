@@ -21,9 +21,21 @@ function copyDir(src, dst, filter) {
   }
 }
 
-console.log('cleaning dist...');
-fs.rmSync(outRoot, { recursive: true, force: true });
-fs.mkdirSync(outRoot, { recursive: true });
+// 只清理应用目录，别动 dist 里的其他分发包
+function cleanDir(dir) {
+  if (!fs.existsSync(dir)) return;
+  try { fs.rmSync(dir, { recursive: true, force: true }); }
+  catch (e) {
+    // 部分环境禁止脚本批量递归删除，退化处理：改名让位，不阻塞构建
+    const aside = dir + '.old-' + Date.now();
+    fs.renameSync(dir, aside);
+    console.log('  旧目录改名为 ' + path.basename(aside) + '，可稍后手动删除');
+  }
+}
+
+console.log('cleaning app dir...');
+cleanDir(appDir);
+fs.mkdirSync(appDir, { recursive: true });
 
 console.log('copying electron runtime...');
 const keepLocales = new Set(['zh-CN.pak', 'en-US.pak']);

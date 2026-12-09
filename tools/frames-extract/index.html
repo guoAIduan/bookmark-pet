@@ -2,7 +2,7 @@
 <html>
 <head><meta charset="UTF-8"><style>html,body{margin:0;background:#000;overflow:hidden}video{display:none}</style></head>
 <body>
-<video id="v" src="source.mp4" muted preload="auto" playsinline></video>
+<video id="v" muted preload="auto" playsinline></video>
 <script>
 const v = document.getElementById('v');
 const full = document.createElement('canvas');
@@ -89,7 +89,11 @@ function bboxOf(img) {
   return { minX, minY, maxX, maxY };
 }
 
-window.init = async function () {
+window.init = async function (src) {
+  if (src) {
+    v.src = src;
+    v.load();
+  }
   if (v.readyState < 1) await waitEvent(v, 'loadedmetadata');
   full.width = v.videoWidth;
   full.height = v.videoHeight;
@@ -102,8 +106,9 @@ window.init = async function () {
   return { meta: window.meta, bbox: window.bbox };
 };
 
-// t: 秒；outW/outH: 输出画布；返回 PNG dataURL
-window.extract = async function (t, outW, outH) {
+// t: 秒；outW/outH: 输出画布；opts.scale 固定缩放（px/源px），opts.align 垂直对齐
+window.extract = async function (t, outW, outH, opts) {
+  opts = opts || {};
   await seekTo(t);
   const img = fctx.getImageData(0, 0, full.width, full.height);
   keyOutBackground(img, 26);
@@ -111,9 +116,14 @@ window.extract = async function (t, outW, outH) {
   mctx.putImageData(img, 0, 0);
 
   const b = window.bbox;
-  const scale = Math.min((outH - 6) / b.h, (outW - 8) / b.w);
+  let scale = opts.scale > 0 ? opts.scale : Math.min((outH - 6) / b.h, (outW - 8) / b.w);
+  // 固定缩放不越过画布边界
+  if (b.w * scale > outW - 4) scale = (outW - 4) / b.w;
   const dw = Math.round(b.w * scale), dh = Math.round(b.h * scale);
-  const dx = Math.round((outW - dw) / 2), dy = Math.round((outH - dh) / 2 + 3);
+  const dx = Math.round((outW - dw) / 2);
+  const dy = opts.align === 'bottom'
+    ? Math.max(0, outH - dh - 2)
+    : Math.round((outH - dh) / 2 + 3);
   out.width = outW; out.height = outH;
   octx.clearRect(0, 0, outW, outH);
   octx.imageSmoothingEnabled = true;

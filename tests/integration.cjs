@@ -97,6 +97,9 @@ async function evaluate(cdp, expression) {
     const frameMeta = await evaluate(cdp, "const r=await window.petAPI.getFrameMeta(); return JSON.stringify(r);");
     check('帧序列元信息正确', frameMeta.ok && frameMeta.data && frameMeta.data.count >= 30 && frameMeta.data.fps === 12,
       JSON.stringify(frameMeta).slice(0, 160));
+    const restMeta = await evaluate(cdp, "const r=await window.petAPI.getFrameMeta('rest'); return JSON.stringify(r);");
+    check('休息态帧序列可用', restMeta.ok && restMeta.data && restMeta.data.count >= 20 && restMeta.data.fps === 10,
+      JSON.stringify(restMeta).slice(0, 160));
 
     console.log('== 收藏 / 分类 / 导入 / 删除 ==');
     const stamp = Date.now();
